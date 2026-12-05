@@ -329,7 +329,7 @@ export const PORTFOLIO_PROJECTS: PortfolioProject[] = [
       {
         type: 'link',
         title: 'Portal Belajar GT2 Unilever Live',
-        url: 'https://unilever.riilever.web.id',
+        url: 'https://unilever.riizalhp.web.id',
         caption: 'Portal pembelajaran mandiri modul General Trade 2 aktif dan dapat diakses publik.',
         metricsOrSpec: [
           'Runtime: SCORM 1.2 Client-Side Shim',
@@ -900,52 +900,6 @@ export const EXPERIENCE_TIMELINE: ExperienceItem[] = [
       'Assisted product engineering teams in preparing technical drawings, component specifications, and product validation protocols.',
       'Collaborated with production and quality control departments to review manufacturing tolerances and assembly workflows.',
       'Conducted process evaluations and documented actionable insights to enhance product quality and development cycle time.',
-    ],
-    relatedCaseSlugs: [],
-  },
-  {
-    id: 'exp-it-club-upn',
-    role: 'Head of Project Manager Departement & Staff PM',
-    organization: 'Information Technology Club UPN Veteran Yogyakarta',
-    period: 'February 2022 — August 2024 (2 years 7 months)',
-    location: 'Sleman Regency, Yogyakarta, Indonesia',
-    scope: 'Head of Department (Feb 2023 — Aug 2024) · Staff Project Manager (Feb 2022 — 2023)',
-    summary:
-      'Spearheaded the Project Management Department for over 2.5 years, mentoring 5 Project Managers who successfully handled 10 final digital software projects.',
-    contributions: [
-      'Became the Project Manager Leader leading 5 Project Managers who successfully handled 10 Final Projects for the Information Technology Club.',
-      'Established standardized agile project governance frameworks, sprint rituals, and milestone tracking templates for student development teams.',
-      'Served as Staff Project Manager (2022 — 2023), coordinating early student software projects and cross-functional technology workshops.',
-    ],
-    relatedCaseSlugs: ['employr'],
-  },
-  {
-    id: 'exp-1000-startup',
-    role: 'Hustler and Hacker',
-    organization: 'Gerakan Nasional 1000 Startup Digital',
-    period: 'February 2024 — July 2024 (6 months)',
-    location: 'Yogyakarta, Indonesia',
-    scope: 'Startup Incubation · Business Model Validation · MVP Prototyping',
-    summary:
-      'Participated in the national startup incubation program, validating problem-solution fit, designing business models, and developing rapid technology prototypes.',
-    contributions: [
-      'Conducted customer problem interviews, market validation, and value proposition design under national startup incubation mentorship.',
-      'Synthesized business requirements into workable technology MVP architectures and pitch deck demonstrations.',
-    ],
-    relatedCaseSlugs: [],
-  },
-  {
-    id: 'exp-sinaou-education',
-    role: 'Co-Founder and Product Manager',
-    organization: 'Sinaou Education',
-    period: 'June 2023 — March 2024 (10 months)',
-    location: 'Sleman Regency, Yogyakarta, Indonesia',
-    scope: 'EdTech Product Strategy · User Research · Curriculum Development',
-    summary:
-      'Co-founded and drove product management for an educational platform, leading user research, curriculum alignment, and early MVP releases.',
-    contributions: [
-      'Defined product vision, user journey maps, and feature backlogs based on feedback from students and educators.',
-      'Coordinated agile product releases with student developers and designed engaging learning curriculum materials.',
     ],
     relatedCaseSlugs: [],
   },

@@ -24,7 +24,7 @@ import { CONTACT_INFO, ROOMS } from '@/lib/portfolio-data';
           {ROOMS.map((room) => (
             <li>
               <a
-                href={`/?room=${room.id}`}
+                href={`/riizalhp?room=${room.id}`}
                 class="hover:text-[#f5d400] transition-colors flex items-center gap-1.5"
               >
                 <span class="text-xs text-[#77787c]">→</span>
@@ -85,7 +85,8 @@ import { CONTACT_INFO, ROOMS } from '@/lib/portfolio-data';
       <p>© {new Date().getFullYear()} Rizal Hanifa Pratama. All rights reserved.</p>
       <div class="flex items-center gap-4">
         <span>Built with Astro + Three.js + Tailwind CSS</span>
-        <a href="/" class="text-[#f5d400] hover:underline">Kembali ke 3D Virtual Office ↑</a>
+        <a href="/" class="text-[#a7a7aa] hover:text-[#e8e8e9]">Link Bio</a>
+        <a href="/riizalhp" class="text-[#f5d400] hover:underline">Kembali ke 3D Virtual Office ↑</a>
       </div>
     </div>
   </div>

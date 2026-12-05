@@ -41,7 +41,7 @@ export default function DrawerAvatarCompanion({
     });
   }, []);
 
-  // Sync pose and quote immediately when active card changes
+  // Sync pose and quote immediately when active card changes (no interval churn during scroll)
   useEffect(() => {
     if (easterEggActive) return;
     setActivePose(meta.pose);
@@ -65,20 +65,22 @@ export default function DrawerAvatarCompanion({
 
   return (
     <div
-      aria-label="Interactive Avatar Companion"
-      className="drawer-avatar-companion hidden xl:flex flex-1 h-full relative items-center justify-center p-4 lg:p-6 pointer-events-none select-none overflow-hidden"
+      aria-label="Panduan Rizal untuk showcase portofolio"
+      className="drawer-avatar-companion hidden lg:flex flex-1 min-w-0 h-full relative items-end justify-center px-4 xl:px-8 pt-6 pb-0 pointer-events-none select-none overflow-hidden"
     >
-      {/* Subtle Ambient Glow */}
+      {/* Subtle Ambient Glow (radial gradient avoids heavy GPU blur filter) */}
       <div
-        className="absolute w-[240px] h-[240px] rounded-full blur-[80px] pointer-events-none transition-colors duration-500 opacity-20"
-        style={{ backgroundColor: meta.accentHex }}
+        className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[380px] h-[380px] xl:w-[500px] xl:h-[500px] rounded-full pointer-events-none transition-opacity duration-300 opacity-35"
+        style={{
+          background: `radial-gradient(circle, ${meta.accentHex}44 0%, transparent 70%)`,
+        }}
       />
 
       {/* Main Avatar Stage & Dialogue Anchor */}
-      <div className="relative flex flex-col items-center justify-center max-w-[320px] w-full">
+      <div className="relative flex flex-col items-center justify-end max-w-[480px] w-full">
         {/* Floating Comic / VN Speech Bubble */}
-        <div className="pointer-events-auto relative z-20 w-full mb-3">
-          <div className="relative p-3 rounded-xl bg-[#18191b]/95 border border-[rgba(255,255,255,0.1)] shadow-[0_12px_24px_rgba(0,0,0,0.6)] backdrop-blur-md space-y-2">
+        <div className="pointer-events-auto relative z-20 w-full max-w-[380px] xl:max-w-[420px] mb-2 xl:mb-3">
+          <div className="relative p-3.5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.1)] shadow-[0_12px_24px_rgba(0,0,0,0.55)] space-y-2">
             {/* Header: Status Badge & Category */}
             <div className="flex items-center justify-between gap-2 border-b border-[rgba(255,255,255,0.06)] pb-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -98,8 +100,8 @@ export default function DrawerAvatarCompanion({
             </div>
 
             {/* Spoken Quote / Commentary */}
-            <div className="min-h-[32px] flex items-center">
-              <p className="text-xs text-[#e8e8e9] leading-snug font-sans">
+            <div className="min-h-[48px] flex items-center">
+              <p className="text-xs xl:text-[13px] text-[#e8e8e9] leading-snug font-sans" aria-live="polite">
                 {displayedQuote}
               </p>
             </div>
@@ -133,23 +135,20 @@ export default function DrawerAvatarCompanion({
           </div>
         </div>
 
-        {/* Character Sprite Stage (Static, Compact, Zero continuous animation) */}
+        {/* The avatar holds still between lines and uses a restrained speaking gesture while the text is revealed. */}
         <div
           onClick={handleAvatarClick}
           title="Klik Rizal untuk reaksi interaktif!"
-          className="pointer-events-auto relative z-10 cursor-pointer group select-none flex flex-col items-center"
+          className="pointer-events-auto relative z-10 cursor-pointer group select-none flex flex-col items-center -mb-2 xl:-mb-3"
         >
-          {/* Static Compact Sprite Frame */}
-          <div className="relative w-36 h-44 sm:w-44 sm:h-52 flex items-end justify-center">
+          {/* Enlarged Desktop Sprite Frame anchored to bottom-center */}
+          <div className="relative w-[clamp(240px,46vh,440px)] max-w-full aspect-square flex items-end justify-center">
             <img
               src={spriteSrc}
               alt="Rizal Character Avatar"
-              className="w-full h-full object-contain filter drop-shadow-[0_12px_18px_rgba(0,0,0,0.7)] transition-opacity duration-150 group-hover:scale-102"
+              className="w-full h-full object-contain object-bottom origin-bottom filter drop-shadow-[0_20px_28px_rgba(0,0,0,0.8)] transition-transform duration-300 group-hover:scale-102"
             />
           </div>
-
-          {/* Static Soft Shadow under feet */}
-          <div className="w-28 sm:w-32 h-2.5 rounded-full bg-black/45 blur-xs mt-0.5 pointer-events-none" />
         </div>
       </div>
     </div>

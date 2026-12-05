@@ -74,6 +74,15 @@ export default function TopNav({
           <Box className="w-3.5 h-3.5 text-[#38bdf8]" />
           <span>Showcase</span>
         </button>
+
+        {/* Link Bio return link */}
+        <a
+          href="/"
+          title="Buka Halaman Link Bio"
+          className="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#a7a7aa] hover:text-[#e8e8e9] hover:bg-[#232426] transition-colors cursor-pointer"
+        >
+          Link Bio
+        </a>
       </div>
 
       {/* Zone 2: Camera Controls (Orbit / FPS / TPS) + Hide + CV */}

@@ -97,7 +97,7 @@ test('getProjectBySlug and getRoomById resolve expected items and safe defaults'
 });
 
 test('experience timeline and systems workflows link to valid project slugs', () => {
-  assert.equal(EXPERIENCE_TIMELINE.length, 8);
+  assert.equal(EXPERIENCE_TIMELINE.length, 5);
   for (const exp of EXPERIENCE_TIMELINE) {
     assert.ok(exp.role.length > 0);
     assert.ok(exp.organization.length > 0);

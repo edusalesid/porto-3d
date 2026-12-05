@@ -75,36 +75,6 @@ export const EXPERIENCE_CARDS_META: Record<string, CardPoseMeta> = {
     badge: 'Pengembangan Produk',
     accentHex: '#f59e0b',
   },
-  'exp-it-club-upn': {
-    id: 'exp-it-club-upn',
-    pose: 'thumbsUp',
-    title: '06 · Feb 2022 — Agu 2024',
-    subtitle: 'Head of PM Dept @ IT Club UPN Veteran Yogyakarta',
-    quote:
-      'Memimpin dan membina 5 Project Manager yang berhasil menuntaskan 10 proyek final software berskala kampus dan organisasi.',
-    badge: 'Kepemimpinan Teknis',
-    accentHex: '#34d399',
-  },
-  'exp-1000-startup': {
-    id: 'exp-1000-startup',
-    pose: 'thinking',
-    title: '07 · Feb 2024 — Jul 2024',
-    subtitle: 'Hustler & Hacker @ Gerakan Nasional 1000 Startup Digital',
-    quote:
-      'Validasi problem-solution fit, riset kebutuhan pasar pengguna, dan prototyping MVP produk digital rintisan.',
-    badge: 'Inkubasi Startup',
-    accentHex: '#ec4899',
-  },
-  'exp-sinaou-education': {
-    id: 'exp-sinaou-education',
-    pose: 'explaining',
-    title: '08 · Jun 2023 — Mar 2024',
-    subtitle: 'Co-Founder & Product Manager @ Sinaou Education',
-    quote:
-      'Mengembangkan visi produk EdTech, riset kurikulum belajar terstruktur, dan koordinasi rilis awal aplikasi bersama tim developer.',
-    badge: 'Inisiatif EdTech',
-    accentHex: '#818cf8',
-  },
   // Legacy aliases
   'exp-tpm-product': {
     id: 'exp-tpm-product',

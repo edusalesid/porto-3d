@@ -4,6 +4,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createIslandLandscape, createSurfaceTexture } from './IslandLandscape';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ROOMS, type RoomId, getRoomById } from '@/lib/portfolio-data';
 
 export type CameraMode = 'orbit' | 'fps' | 'tps';
@@ -82,7 +88,8 @@ const ORBIT_TARGET_MAX_Y = 2.8;
 const ORBIT_TARGET_MIN_Z = -11.0;
 const ORBIT_TARGET_MAX_Z = 14.2;
 const ORBIT_MIN_DISTANCE = 4.5;
-const ORBIT_MAX_DISTANCE = 28.5;
+const ORBIT_MAX_DISTANCE = 90;
+const ISLAND_OVERVIEW: [number, number, number] = [16, 34, 52];
 
 function createWoodParquetTexture(maxAnisotropy: number): THREE.CanvasTexture {
   // Smooth anti-aliased 512x512 Scandinavian oak parquet texture (zero pixel shimmer)
@@ -107,10 +114,16 @@ function createWoodParquetTexture(maxAnisotropy: number): THREE.CanvasTexture {
         ctx.fillStyle = tone;
         ctx.fillRect(px, y, plankW, plankH);
 
-        // Subtle soft wood grain lines
-        ctx.fillStyle = 'rgba(160, 118, 74, 0.14)';
-        ctx.fillRect(px + 18, y + 18, plankW - 36, 3);
-        ctx.fillRect(px + 36, y + 42, plankW - 64, 2);
+        ctx.strokeStyle = 'rgba(100, 64, 32, 0.12)';
+        ctx.lineWidth = 0.65;
+        for (let grain = 0; grain < 22; grain++) {
+          ctx.beginPath();
+          for (let dx = 2; dx < plankW - 2; dx += 4) {
+            const gy = y + 3 + grain * 2.7 + Math.sin(dx * 0.035 + grain) * 1.3;
+            if (dx === 2) ctx.moveTo(px + dx, gy); else ctx.lineTo(px + dx, gy);
+          }
+          ctx.stroke();
+        }
 
         // Soft plank seam
         ctx.strokeStyle = 'rgba(130, 92, 52, 0.28)';
@@ -123,7 +136,7 @@ function createWoodParquetTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(9, 7);
+  tex.repeat.set(5, 5);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
@@ -234,7 +247,7 @@ function createOfficeChair(seatColorHex: number): THREE.Group {
   stem.position.y = 0.26;
   chair.add(stem);
 
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.52), fabricMat);
+  const seat = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.08, 0.52, 2, 0.035), fabricMat);
   seat.position.y = 0.48;
   seat.castShadow = true;
   chair.add(seat);
@@ -284,7 +297,7 @@ function createWorkstationDesk(
     roughness: 0.2,
   });
 
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 0.85), oakMat);
+  const top = new THREE.Mesh(new RoundedBoxGeometry(1.8, 0.06, 0.85, 2, 0.025), oakMat);
   top.position.y = 0.75;
   top.castShadow = true;
   top.receiveShadow = true;
@@ -349,7 +362,7 @@ function createWorkstationDesk(
 function createPottedPlant(scale = 1): THREE.Group {
   const plant = new THREE.Group();
   const potMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
+    color: 0xb77551,
     roughness: 0.6,
     metalness: 0.05,
   });
@@ -358,13 +371,13 @@ function createPottedPlant(scale = 1): THREE.Group {
     roughness: 0.9,
   });
   const leafMat = new THREE.MeshStandardMaterial({
-    color: 0x15803d,
-    roughness: 0.55,
+    color: 0x536c39,
+    roughness: 0.9,
     metalness: 0.05,
   });
   const lightLeafMat = new THREE.MeshStandardMaterial({
-    color: 0x22c55e,
-    roughness: 0.5,
+    color: 0x8a9b50,
+    roughness: 0.9,
     metalness: 0.05,
   });
 
@@ -1122,7 +1135,11 @@ export default function VirtualOfficeCanvas({
     scene.fog = new THREE.FogExp2(0x1e293b, 0.0075);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnvironment = new RoomEnvironment();
+    const environmentTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+    scene.environment = environmentTarget.texture;
+    scene.environmentIntensity = 0.16;
+    roomEnvironment.dispose();
 
     const getResponsiveFov = (aspect: number) => {
       if (aspect < 0.65) return 66;
@@ -1139,10 +1156,24 @@ export default function VirtualOfficeCanvas({
       140
     );
     const initialRoom = ROOMS.find((r) => r.id === activeRoomRef.current) || ROOMS[0];
-    camera.position.set(...initialRoom.cameraPosition);
+    camera.position.set(...(initialRoom.id === 'lobby' ? ISLAND_OVERVIEW : initialRoom.cameraPosition));
 
+    const composer = !isSoftwareGl ? new EffectComposer(renderer) : null;
+    const renderPass = composer ? new RenderPass(scene, camera) : null;
+    const aoPass = composer ? new SSAOPass(scene, camera, width, height, 16) : null;
+    const outputPass = composer ? new OutputPass() : null;
+    if (composer && renderPass && aoPass && outputPass) {
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      composer.addPass(renderPass);
+      aoPass.kernelRadius = 1.4;
+      aoPass.minDistance = 0.001;
+      aoPass.maxDistance = 0.025;
+      composer.addPass(aoPass);
+      composer.addPass(outputPass);
+    }
     const renderSceneFrame = () => {
-      renderer.render(scene, camera);
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
     };
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1202,7 +1233,7 @@ export default function VirtualOfficeCanvas({
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
-    sunLight.position.set(18, 28, 16);
+    sunLight.position.set(-24, 19, 9);
     sunLight.castShadow = !isSoftwareGl;
     if (!isSoftwareGl) {
       sunLight.shadow.mapSize.set(2048, 2048);
@@ -1214,6 +1245,7 @@ export default function VirtualOfficeCanvas({
       sunLight.shadow.camera.top = d;
       sunLight.shadow.camera.bottom = -d;
       sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.035;
     }
     scene.add(sunLight);
 
@@ -1225,7 +1257,11 @@ export default function VirtualOfficeCanvas({
     // 1. ARCHITECTURAL OFFICE FLOOR PLAN, WALLS & COLLIDER REGISTRY
     // =========================================================================
     const disposables: { dispose: () => void }[] = [];
+    const landscape = createIslandLandscape(isSoftwareGl);
+    scene.add(landscape.group);
+    disposables.push(landscape);
     const floorWalkMeshes: THREE.Object3D[] = [];
+    floorWalkMeshes.push(...landscape.walkMeshes);
     const boxColliders: BoxCollider[] = [];
     const circleColliders: CircleCollider[] = [];
 
@@ -1244,9 +1280,9 @@ export default function VirtualOfficeCanvas({
 
     const plinthGeo = new THREE.BoxGeometry(35.2, 0.5, 29.2);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.7,
-      metalness: 0.2,
+      color: 0xbfa17a,
+      roughness: 0.92,
+      metalness: 0,
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
     plinth.position.set(0, -0.26, 1.5);
@@ -1290,24 +1326,24 @@ export default function VirtualOfficeCanvas({
         mainFloorMat.needsUpdate = true;
       } else if (style === 'cozy') {
         // Cozy Evening Studio: soothing warm golden-hour lighting with low glare
-        scene.background = new THREE.Color(0x1c1917);
-        scene.fog = new THREE.FogExp2(0x1c1917, 0.0075);
-        renderer.toneMappingExposure = 1.02;
-        hemiLight.color.setHex(0xffedd5);
-        hemiLight.groundColor.setHex(0x9a3412);
-        hemiLight.intensity = 1.15;
-        sunLight.color.setHex(0xfdba74);
-        sunLight.intensity = 2.05;
-        fillLight.color.setHex(0xfed7aa);
-        fillLight.intensity = 0.7;
+        scene.background = new THREE.Color(0xb9c9bf);
+        scene.fog = new THREE.FogExp2(0xb9c9bf, 0.0025);
+        renderer.toneMappingExposure = 0.9;
+        hemiLight.color.setHex(0xdcebf0);
+        hemiLight.groundColor.setHex(0x8e7850);
+        hemiLight.intensity = 0.7;
+        sunLight.color.setHex(0xffd49b);
+        sunLight.intensity = 3.4;
+        fillLight.color.setHex(0xb6d6dd);
+        fillLight.intensity = 0.2;
         mainFloorMat.map = woodFloorTex;
-        mainFloorMat.color.setHex(0xfde68a);
-        mainFloorMat.roughness = 0.55;
+        mainFloorMat.color.setHex(0xf1d4af);
+        mainFloorMat.roughness = 0.85;
         mainFloorMat.needsUpdate = true;
       } else {
         // Default Studio Daylight Diorama: crisp anti-aliased oak parquet & natural studio light
-        scene.background = new THREE.Color(0x1e293b);
-        scene.fog = new THREE.FogExp2(0x1e293b, 0.0075);
+        scene.background = new THREE.Color(0xb8d4db);
+        scene.fog = new THREE.FogExp2(0xb8d4db, 0.009);
         renderer.toneMappingExposure = 1.12;
         hemiLight.color.setHex(0xe0f2fe);
         hemiLight.groundColor.setHex(0xd6c7b2);
@@ -1326,17 +1362,27 @@ export default function VirtualOfficeCanvas({
     syncVisualStyleRef.current = applyVisualStyle;
     applyVisualStyle(visualStyleRef.current);
 
+    const plasterTexture = createSurfaceTexture('plaster');
+    plasterTexture.repeat.set(4, 2);
+    const timberTexture = createSurfaceTexture('wood');
+    disposables.push(plasterTexture, timberTexture);
+    mainFloorMat.bumpMap = woodFloorTex;
+    mainFloorMat.bumpScale = 0.035;
     const wallMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.7,
-      metalness: 0.02,
+      color: 0xeadbc0,
+      roughness: 0.92,
+      metalness: 0,
+      bumpMap: plasterTexture,
+      bumpScale: 0.12,
     });
     const wallTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xc89d6c,
-      roughness: 0.5,
-      metalness: 0.1,
+      color: 0x966b45,
+      roughness: 0.85,
+      metalness: 0,
     });
     disposables.push(wallMat, wallTrimMat);
+    wallTrimMat.bumpMap = timberTexture;
+    wallTrimMat.bumpScale = 0.08;
 
     const northWall = new THREE.Mesh(new THREE.BoxGeometry(34.2, 3.4, 0.35), wallMat);
     northWall.position.set(0, 1.7, -12.5);
@@ -1363,6 +1409,26 @@ export default function VirtualOfficeCanvas({
     eastWall.position.set(17, 0.55, 1.5);
     eastWall.receiveShadow = true;
     scene.add(eastWall);
+
+    const beamGeometry = new RoundedBoxGeometry(0.28, 3.65, 0.42, 2, 0.035);
+    const capGeometry = new RoundedBoxGeometry(34.5, 0.2, 0.5, 2, 0.04);
+    disposables.push(beamGeometry, capGeometry);
+    for (const x of [-16.8, -8.4, 0, 8.4, 16.8]) {
+      const post = new THREE.Mesh(beamGeometry, wallTrimMat);
+      post.position.set(x, 1.8, -12.25);
+      post.castShadow = true; post.receiveShadow = true;
+      scene.add(post);
+    }
+    const northBeam = new THREE.Mesh(capGeometry, wallTrimMat);
+    northBeam.position.set(0, 3.55, -12.5);
+    northBeam.castShadow = true;
+    scene.add(northBeam);
+    const sideCapGeometry = new RoundedBoxGeometry(0.46, 0.18, 28, 2, 0.04);
+    disposables.push(sideCapGeometry);
+    const eastCap = new THREE.Mesh(sideCapGeometry, wallTrimMat);
+    eastCap.position.set(17, 1.15, 1.5);
+    eastCap.castShadow = true;
+    scene.add(eastCap);
 
     const slatMat = new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.55 });
     for (let s = -4.2; s <= 4.2; s += 0.28) {
@@ -1599,12 +1665,12 @@ export default function VirtualOfficeCanvas({
       RoomId,
       { width: number; depth: number; rugColor: number; borderColor: number }
     > = {
-      lobby: { width: 10.5, depth: 9.5, rugColor: 0xf1f5f9, borderColor: 0x0ea5e9 },
-      projects: { width: 10.2, depth: 7.8, rugColor: 0xeff6ff, borderColor: 0x6366f1 },
-      systems: { width: 10.2, depth: 7.8, rugColor: 0xecfdf5, borderColor: 0x10b981 },
-      experience: { width: 10.2, depth: 7.8, rugColor: 0xfffbeb, borderColor: 0xf59e0b },
-      cases: { width: 10.2, depth: 7.8, rugColor: 0xfff1f2, borderColor: 0xf43f5e },
-      contact: { width: 10.5, depth: 6.8, rugColor: 0xf0f9ff, borderColor: 0x38bdf8 },
+      lobby: { width: 10.5, depth: 9.5, rugColor: 0xc6b38f, borderColor: 0x8a785a },
+      projects: { width: 10.2, depth: 7.8, rugColor: 0xa99d85, borderColor: 0x70654d },
+      systems: { width: 10.2, depth: 7.8, rugColor: 0x9a9e80, borderColor: 0x62704e },
+      experience: { width: 10.2, depth: 7.8, rugColor: 0xc3ad85, borderColor: 0x87734f },
+      cases: { width: 10.2, depth: 7.8, rugColor: 0xbba58d, borderColor: 0x8b6d51 },
+      contact: { width: 10.5, depth: 6.8, rugColor: 0xb7b093, borderColor: 0x757555 },
     };
 
     ROOMS.forEach((room) => {
@@ -1614,11 +1680,13 @@ export default function VirtualOfficeCanvas({
       roomGroup.position.set(rx, 0, rz);
       roomGroup.userData = { roomId: room.id };
 
-      const rugGeo = new THREE.BoxGeometry(cfg.width, 0.03, cfg.depth);
+      const rugGeo = new RoundedBoxGeometry(cfg.width * 0.88, 0.03, cfg.depth * 0.88, 2, 0.015);
       const rugMat = new THREE.MeshStandardMaterial({
         color: cfg.rugColor,
         roughness: 0.88,
         metalness: 0.02,
+        bumpMap: plasterTexture,
+        bumpScale: 0.06,
       });
       const rug = new THREE.Mesh(rugGeo, rugMat);
       rug.position.y = 0.015;
@@ -1656,8 +1724,8 @@ export default function VirtualOfficeCanvas({
       // -----------------------------------------------------------------------
       if (room.id === 'lobby') {
         const counterBase = new THREE.Mesh(
-          new THREE.BoxGeometry(4.2, 1.05, 1.0),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
+          new RoundedBoxGeometry(4.2, 1.05, 1.0, 4, 0.2),
+          new THREE.MeshStandardMaterial({ color: 0xead9ba, roughness: 0.8, bumpMap: plasterTexture, bumpScale: 0.06 })
         );
         counterBase.position.set(0, 0.525, -2.1);
         counterBase.castShadow = true;
@@ -1674,6 +1742,14 @@ export default function VirtualOfficeCanvas({
         );
         counterWoodFront.position.set(0, 0.48, -1.58);
         roomGroup.add(counterWoodFront);
+        const slatGeometry = new RoundedBoxGeometry(0.07, 0.79, 0.07, 2, 0.012);
+        disposables.push(slatGeometry);
+        for (let i = 0; i < 32; i++) {
+          const slat = new THREE.Mesh(slatGeometry, wallTrimMat);
+          slat.position.set(-1.86 + i * 0.12, 0.48, -1.52);
+          slat.castShadow = true;
+          roomGroup.add(slat);
+        }
 
         const receptionChair = createOfficeChair(0x0ea5e9);
         receptionChair.position.set(0, 0, -2.95);
@@ -1702,21 +1778,32 @@ export default function VirtualOfficeCanvas({
         disposables.push(lobbyBoardTex);
         addBoxCollider(rx + 0, rz - 3.8, 2.45, 0.2);
 
-        const sofaMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.75 });
+        const sofaMat = new THREE.MeshStandardMaterial({ color: 0x788564, roughness: 0.95 });
         [-2.6, 2.6].forEach((sx) => {
           const sofaGroup = new THREE.Group();
           sofaGroup.position.set(sx, 0, 1.6);
           sofaGroup.rotation.y = sx < 0 ? Math.PI / 2 : -Math.PI / 2;
 
-          const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 0.88), sofaMat);
+          const seat = new THREE.Mesh(new RoundedBoxGeometry(2.2, 0.42, 0.88, 3, 0.13), sofaMat);
           seat.position.y = 0.28;
           seat.castShadow = true;
           sofaGroup.add(seat);
 
-          const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 0.22), sofaMat);
+          const back = new THREE.Mesh(new RoundedBoxGeometry(2.2, 0.55, 0.22, 3, 0.09), sofaMat);
           back.position.set(0, 0.65, -0.34);
           back.castShadow = true;
           sofaGroup.add(back);
+
+          for (const side of [-1, 1]) {
+            const arm = new THREE.Mesh(new RoundedBoxGeometry(0.17, 0.5, 0.9, 3, 0.07), sofaMat);
+            arm.position.set(side * 1.02, 0.5, 0);
+            arm.castShadow = true;
+            sofaGroup.add(arm);
+            const cushion = new THREE.Mesh(new RoundedBoxGeometry(0.91, 0.13, 0.66, 3, 0.06), sofaMat);
+            cushion.position.set(side * 0.49, 0.53, 0.05);
+            cushion.castShadow = true; cushion.receiveShadow = true;
+            sofaGroup.add(cushion);
+          }
 
           roomGroup.add(sofaGroup);
           // Rotated 90 deg: width along X is 0.88m (half = 0.48), length along Z is 2.2m (half = 1.12)
@@ -1983,12 +2070,12 @@ export default function VirtualOfficeCanvas({
       // -----------------------------------------------------------------------
       if (room.id === 'contact') {
         const leatherMat = new THREE.MeshStandardMaterial({
-          color: 0xd97706,
-          roughness: 0.6,
+          color: 0x9b7550,
+          roughness: 0.9,
           metalness: 0.05,
         });
 
-        const mainSofa = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.45, 0.95), leatherMat);
+        const mainSofa = new THREE.Mesh(new RoundedBoxGeometry(3.6, 0.45, 0.95, 3, 0.14), leatherMat);
         mainSofa.position.set(-0.8, 0.28, -1.1);
         mainSofa.castShadow = true;
         mainSofa.userData = { roomId: room.id };
@@ -1996,12 +2083,12 @@ export default function VirtualOfficeCanvas({
         interactiveMeshes.push(mainSofa);
         addBoxCollider(rx - 0.8, rz - 1.1, 1.82, 0.52);
 
-        const mainSofaBack = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.55, 0.24), leatherMat);
+        const mainSofaBack = new THREE.Mesh(new RoundedBoxGeometry(3.6, 0.55, 0.24, 3, 0.1), leatherMat);
         mainSofaBack.position.set(-0.8, 0.68, -1.46);
         mainSofaBack.castShadow = true;
         roomGroup.add(mainSofaBack);
 
-        const chaiseSofa = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 2.1), leatherMat);
+        const chaiseSofa = new THREE.Mesh(new RoundedBoxGeometry(1.1, 0.45, 2.1, 3, 0.14), leatherMat);
         chaiseSofa.position.set(-2.25, 0.28, -0.4);
         chaiseSofa.castShadow = true;
         roomGroup.add(chaiseSofa);
@@ -2047,8 +2134,13 @@ export default function VirtualOfficeCanvas({
     // 4. SEPARATED-AXIS COLLISION DETECTION WITH SMOOTH EDGE SLIDING
     // =========================================================================
     const pushOutFromColliders = (px: number, pz: number, r: number): [number, number] => {
+      // The terrace/jetty is a narrow extension of the existing office navigation mesh.
       let x = Math.max(-16.1, Math.min(16.1, px));
-      let z = Math.max(-11.8, Math.min(14.4, pz));
+      let z = Math.max(-11.8, Math.min(26.4, pz));
+      if (z > 14.4 && Math.abs(x) > 1.5) {
+        if (z - 14.4 < Math.abs(x) - 1.5) z = 14.4;
+        else x = THREE.MathUtils.clamp(x, -1.5, 1.5);
+      }
 
       // Resolve against BoxColliders (minimum translation vector)
       for (let i = 0; i < boxColliders.length; i++) {
@@ -2571,7 +2663,9 @@ export default function VirtualOfficeCanvas({
     controls.addEventListener('change', () => {
       clampOrbitBounds();
       updateHotspotPositions();
-      requestRender();
+      if (!isDrawerOpenRef.current) {
+        requestRender();
+      }
     });
 
     const animate = () => {
@@ -2752,7 +2846,7 @@ export default function VirtualOfficeCanvas({
             _targetLook.set(playerPosRef.current.x, 0.8, playerPosRef.current.z);
             _targetPos.set(playerPosRef.current.x + 7.5, 12.0, playerPosRef.current.z + 8.5);
           } else {
-          _targetPos.set(...currentRoom.cameraPosition);
+          _targetPos.set(...(currentRoom.id === 'lobby' ? ISLAND_OVERVIEW : currentRoom.cameraPosition));
           _targetLook.set(...currentRoom.cameraTarget);
           }
 
@@ -3062,7 +3156,9 @@ export default function VirtualOfficeCanvas({
       renderSceneFrame();
       updateHotspotPositions();
 
-      if (needsMoreFrames || (!isSoftwareGl && !reducedMotionRef.current)) {
+      // Pause the continuous 3D/SSAO render loop while the portfolio drawer covers the viewport
+      // so scrolling and compositing the drawer do not compete with 60fps WebGL + post-processing.
+      if (!isLockedByDrawer && (needsMoreFrames || (!isSoftwareGl && !reducedMotionRef.current))) {
         scheduleNextFrame();
       } else {
         isLoopActive = false;
@@ -3079,6 +3175,8 @@ export default function VirtualOfficeCanvas({
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
       renderer.setSize(newW, newH, false);
+      composer?.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+      composer?.setSize(newW, newH);
       renderSceneFrame();
       updateHotspotPositions();
     };
@@ -3105,6 +3203,11 @@ export default function VirtualOfficeCanvas({
       renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       renderer.domElement.removeEventListener('wheel', handleWheel);
       controls.dispose();
+      renderPass?.dispose();
+      aoPass?.dispose();
+      outputPass?.dispose();
+      composer?.dispose();
+      environmentTarget.dispose();
       pmremGenerator.dispose();
       disposables.forEach((d) => d.dispose());
       renderer.dispose();

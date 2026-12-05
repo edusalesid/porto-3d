@@ -1,20 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   PORTFOLIO_PROJECTS,
   EXPERIENCE_TIMELINE,
   SYSTEMS_WORKFLOWS,
   TECH_STACK_SYSTEMS,
   CONTACT_INFO,
-  type ProjectCategory,
   type PortfolioProject,
   filterAndSortProjects,
 } from '@/lib/portfolio-data';
 import { TechLogo } from './TechLogos';
 import { trackPortfolioEvent } from '@/lib/analytics';
 import {
-  Search,
   FileText,
   Mail,
   CheckCircle2,
@@ -25,16 +23,11 @@ import {
   ArrowRight,
   ExternalLink,
   ChevronRight,
+  ChevronLeft,
+  ChevronDown,
   Globe,
   Play,
 } from 'lucide-react';
-
-const CATEGORIES: (ProjectCategory | 'All')[] = [
-  'All',
-  'Product/SaaS',
-  'AI',
-  'Software Systems',
-];
 
 export function LobbyOverviewSection({
   onNavigateRoom,
@@ -54,7 +47,7 @@ export function LobbyOverviewSection({
         data-card-id="lobby-hero"
         onMouseEnter={() => onCardHover?.('lobby-hero')}
         onMouseLeave={() => onCardHover?.(null)}
-        className="p-4 sm:p-6 landscape:p-4 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-all space-y-3.5 sm:space-y-4"
+        className="p-4 sm:p-6 landscape:p-4 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-colors space-y-3.5 sm:space-y-4"
       >
         <div className="flex flex-row items-center gap-3.5 sm:gap-4">
           <div className="w-14 h-14 sm:w-20 sm:h-20 rounded-full p-1 bg-[#1d1e20] border border-[rgba(255,255,255,0.13)] shrink-0 overflow-hidden flex items-center justify-center">
@@ -203,6 +196,75 @@ export function LobbyOverviewSection({
   );
 }
 
+function ProjectBanner({
+  project,
+  onClick,
+}: {
+  project: PortfolioProject;
+  onClick?: () => void;
+}) {
+  const [hasError, setHasError] = useState(false);
+
+  return (
+    <div
+      onClick={onClick}
+      className={`relative w-full aspect-[2/1] rounded-xl overflow-hidden border border-[#28292c] bg-[#121314] group/banner select-none ${
+        onClick ? 'cursor-pointer' : ''
+      }`}
+    >
+      {!hasError && project.bannerImage ? (
+        <img
+          src={project.bannerImage}
+          alt={`${project.title} Banner & System Architecture`}
+          className="w-full h-full object-cover transition-transform duration-300 group-hover/banner:scale-[1.02]"
+          loading="eager"
+          decoding="async"
+          onError={() => setHasError(true)}
+        />
+      ) : (
+        <div className="w-full h-full p-4 sm:p-5 flex flex-col justify-between bg-gradient-to-br from-[#16181d] via-[#101216] to-[#0d0e11] border border-[rgba(255,255,255,0.06)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#ef4444]/80" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#f59e0b]/80" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#10b981]/80" />
+              <span className="ml-2 font-mono text-[10.5px] text-[#77787c]">
+                PRJ-0{project.relevanceRank} · {project.category[0]}
+              </span>
+            </div>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#1c1d21] text-[#38bdf8] border border-[#2a2c33]">
+              Mockup Antarmuka
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <h4 className="font-display font-semibold text-sm sm:text-base text-[#f3f4f6] line-clamp-1">
+              {project.title}
+            </h4>
+            <p className="text-xs text-[#9ca3af] line-clamp-1 font-mono">
+              {project.publicUrl || project.role}
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] font-mono text-[#77787c] pt-2 border-t border-[rgba(255,255,255,0.06)]">
+            <span>{project.period}</span>
+            <span className="text-[#f5d400] group-hover/banner:underline flex items-center gap-1">
+              Buka Studi Kasus →
+            </span>
+          </div>
+        </div>
+      )}
+
+      {project.demoVideo && (
+        <div className="absolute top-2.5 right-2.5 px-2 py-1 rounded-md bg-[#121314]/95 border border-[#38bdf8]/40 text-[11px] font-mono text-[#38bdf8] flex items-center gap-1.5 pointer-events-none shadow-md">
+          <Play className="w-3 h-3 text-[#38bdf8] fill-[#38bdf8]" />
+          <span>Demo Tersedia</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProjectDirectorySection({
   onSelectProject,
   onCardHover,
@@ -210,192 +272,179 @@ export function ProjectDirectorySection({
   onSelectProject?: (project: PortfolioProject) => void;
   onCardHover?: (cardId: string | null) => void;
 }) {
-  const [selectedCategory, setSelectedCategory] =
-    useState<ProjectCategory | 'All'>('All');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [sortBy, setSortBy] = useState<'relevance' | 'title' | 'recent'>(
-    'relevance'
-  );
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+
+  const touchStartXRef = useRef<number | null>(null);
 
   const filteredProjects = filterAndSortProjects(PORTFOLIO_PROJECTS, {
-    category: selectedCategory,
-    searchQuery,
-    sortBy,
+    category: 'All',
+    searchQuery: '',
+    sortBy: 'relevance',
   });
 
+  // Keep activeIndex within bounds
+  const safeActiveIndex = Math.min(
+    activeIndex,
+    Math.max(0, filteredProjects.length - 1)
+  );
+
+  const currentProject = filteredProjects[safeActiveIndex];
+
+  // Notify companion avatar of active project
+  useEffect(() => {
+    if (currentProject) {
+      onCardHover?.(currentProject.slug);
+    }
+  }, [currentProject?.slug, onCardHover]);
+
+  const handlePrev = () => {
+    if (filteredProjects.length <= 1) return;
+    setActiveIndex((prev) => (prev > 0 ? prev - 1 : filteredProjects.length - 1));
+  };
+
+  const handleNext = () => {
+    if (filteredProjects.length <= 1) return;
+    setActiveIndex((prev) => (prev < filteredProjects.length - 1 ? prev + 1 : 0));
+  };
+
+  // Touch Swipe Handlers for mobile & touchpad
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0].clientX;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null) return;
+    const deltaX = e.changedTouches[0].clientX - touchStartXRef.current;
+    if (deltaX > 40) {
+      handlePrev();
+    } else if (deltaX < -40) {
+      handleNext();
+    }
+    touchStartXRef.current = null;
+  };
+
+  // Resolve current active image url & title
+  const currentImages = currentProject?.galleryImages && currentProject.galleryImages.length > 0
+    ? currentProject.galleryImages
+    : currentProject?.bannerImage
+    ? [{ url: currentProject.bannerImage, title: currentProject.title }]
+    : [];
+
+  const activeImage = currentImages[0];
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-1.5">
-        <p className="text-[11px] font-mono tracking-wider text-[#77787c] uppercase">
-          02. PROJECTS STUDIO · PRODUCT SHOWCASE & BANNER GALLERY
-        </p>
-        <h2 className="font-display text-2xl font-semibold text-[#e8e8e9] tracking-[-0.02em]">
-          Product Showcase & System Implementations
+    <div className="space-y-5">
+      {/* Header */}
+      <div>
+        <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#e8e8e9] tracking-[-0.02em]">
+          Galeri Showcase Produk
         </h2>
-        <p className="text-sm text-[#a7a7aa] leading-relaxed">
-          Koleksi produk terverifikasi lengkap dengan banner mockup antarmuka, arsitektur teknis, dan studi kasus mendalam 14-poin.
-        </p>
       </div>
 
-      {/* Interactive Filter Controls & Search Bar */}
-      <div className="space-y-3 pt-3 border-t border-[rgba(255,255,255,0.085)]">
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <label htmlFor="project-search-input" className="sr-only">
-              Search projects by title, role, or technology
-            </label>
-            <Search className="w-3.5 h-3.5 text-[#77787c] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="project-search-input"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari produk (Unilever GT2, OEE Monitor, Employr, mFood)..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#141516] border border-[rgba(255,255,255,0.085)] rounded-lg text-[#e8e8e9] placeholder:text-[#77787c] focus:outline-none focus:border-[rgba(255,255,255,0.22)]"
-            />
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="project-sort-select" className="text-xs text-[#77787c] whitespace-nowrap">
-              Urutkan:
-            </label>
-            <select
-              id="project-sort-select"
-              value={sortBy}
-              onChange={(e) =>
-                setSortBy(e.target.value as 'relevance' | 'title' | 'recent')
-              }
-              className="px-2.5 py-1.5 text-xs bg-[#141516] border border-[rgba(255,255,255,0.085)] rounded-lg text-[#e8e8e9] focus:outline-none focus:border-[rgba(255,255,255,0.22)] cursor-pointer"
-            >
-              <option value="relevance">Relevansi</option>
-              <option value="recent">Periode Terbaru</option>
-              <option value="title">Alfabetis</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Category Filter Buttons */}
-        <div
-          role="group"
-          aria-label="Filter projects by category"
-          className="flex flex-wrap items-center gap-1 p-1 bg-[#141516] rounded-xl border border-[rgba(255,255,255,0.085)]"
-        >
-          {CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-[#28292b] text-[#f5d400] border border-[rgba(255,255,255,0.13)]'
-                    : 'text-[#a7a7aa] hover:text-[#e8e8e9] hover:bg-[#1e1f21]'
-                }`}
-              >
-                {cat}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Results Count */}
-      <div className="text-xs text-[#77787c] font-mono tabular-nums">
-        Menampilkan {filteredProjects.length} dari {PORTFOLIO_PROJECTS.length} produk terverifikasi
-      </div>
-
-      {/* Project Cards List */}
-      {filteredProjects.length === 0 ? (
-        <div className="p-8 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] text-center space-y-3">
-          <p className="text-sm text-[#a7a7aa]">
-            Tidak ada produk yang cocok dengan pencarian Anda.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('All');
-              setSearchQuery('');
-            }}
-            className="px-3.5 py-1.5 text-xs font-medium bg-[#1d1e20] text-[#e8e8e9] border border-[rgba(255,255,255,0.13)] rounded-lg hover:bg-[#28292b] cursor-pointer"
+      {/* Main Showcase */}
+      {filteredProjects.length > 0 && (
+        <div className="space-y-4">
+          {/* 1. HERO VISUAL STAGE & CAROUSEL (Show, Don't Tell) */}
+          <div
+            role="region"
+            aria-roledescription="carousel"
+            aria-label="Panggung Gambar Showcase Produk"
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            className="group/carousel relative rounded-2xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] overflow-hidden shadow-lg transition-all"
           >
-            Reset Filter
-          </button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-5">
-          {filteredProjects.map((project) => (
-            <article
-              key={project.slug}
-              id={project.slug}
-              data-card-id={project.slug}
-              onMouseEnter={() => onCardHover?.(project.slug)}
-              onMouseLeave={() => onCardHover?.(null)}
-              className="p-4 sm:p-5 rounded-2xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-all space-y-3.5 shadow-sm"
+            {/* Image Canvas */}
+            <div
+              onClick={() => {
+                if (onSelectProject && currentProject) {
+                  trackPortfolioEvent('project_opened', { slug: currentProject.slug });
+                  onSelectProject(currentProject);
+                }
+              }}
+              className="relative w-full aspect-[16/10] sm:aspect-[16/9] bg-[#101214] overflow-hidden cursor-pointer select-none"
             >
-              {/* Product Showcase Banner Image */}
-              {project.bannerImage && (
-                <div className="space-y-2">
-                  <div className="relative w-full aspect-[2/1] rounded-xl overflow-hidden border border-[#28292c] bg-[#121314]">
-                    <img
-                      src={project.bannerImage}
-                      alt={`${project.title} Banner & System Architecture`}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
-                    {project.demoVideo && (
-                      <div className="absolute top-2.5 right-2.5 px-2 py-1 rounded-md bg-[#121314]/90 border border-[#38bdf8]/40 text-[11px] font-mono text-[#38bdf8] flex items-center gap-1.5 backdrop-blur-sm pointer-events-none shadow-md">
-                        <Play className="w-3 h-3 text-[#38bdf8] fill-[#38bdf8]" />
-                        <span>Demo Tersedia</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Gallery Sub-Screens if available */}
-                  {project.galleryImages && project.galleryImages.length > 1 && (
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-                      {project.galleryImages.map((gImg, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#1f2023] border border-[#2a2b2f] text-[11px] text-[#a7a7aa] shrink-0"
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#f5d400]" />
-                          <span className="font-medium text-[#e8e8e9]">{gImg.title}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+              {activeImage?.url ? (
+                <img
+                  key={activeImage.url}
+                  src={activeImage.url}
+                  alt={`${currentProject.title} Mockup Antarmuka`}
+                  className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/carousel:scale-[1.02]"
+                  loading="eager"
+                  decoding="async"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs font-mono text-[#77787c]">
+                  Mockup Produk Belum Tersedia
                 </div>
               )}
 
-              {/* Linear-style Metadata & Issue Pill */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#202123] border border-[rgba(255,255,255,0.085)] font-mono text-[11px] text-[#f5d400]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#f5d400]" />
-                    PRJ-0{project.relevanceRank}
-                  </span>
-                  <span className="text-[#77787c]">·</span>
-                  <span className="text-[#e8e8e9] font-medium">{project.role}</span>
-                  <span className="text-[#77787c]">·</span>
-                  <span className="font-mono text-[#77787c]">{project.period}</span>
+              {/* Lateral Floating Arrow Navigation */}
+              {filteredProjects.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePrev();
+                    }}
+                    aria-label="Geser ke produk sebelumnya"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 sm:w-9 h-8 sm:h-9 rounded-full bg-[#121314]/90 hover:bg-[#121314] text-[#e8e8e9] hover:text-[#f5d400] border border-[rgba(255,255,255,0.14)] flex items-center justify-center transition-opacity opacity-80 sm:opacity-0 group-hover/carousel:opacity-100 shadow-xl cursor-pointer z-20"
+                  >
+                    <ChevronLeft className="w-4 sm:w-5 h-4 sm:h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleNext();
+                    }}
+                    aria-label="Geser ke produk berikutnya"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 sm:w-9 h-8 sm:h-9 rounded-full bg-[#121314]/90 hover:bg-[#121314] text-[#e8e8e9] hover:text-[#f5d400] border border-[rgba(255,255,255,0.14)] flex items-center justify-center transition-opacity opacity-80 sm:opacity-0 group-hover/carousel:opacity-100 shadow-xl cursor-pointer z-20"
+                  >
+                    <ChevronRight className="w-4 sm:w-5 h-4 sm:h-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Slide Details (Clean, High-Hierarchy, No Wall of Text) */}
+            <div className="p-4 sm:p-5 space-y-3 bg-[#18191b]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-[#77787c] font-mono">
+                  <span className="text-[#e8e8e9] font-medium">{currentProject.role}</span>
+                  <span>•</span>
+                  <span>{currentProject.period}</span>
                 </div>
-                <span className="px-2 py-0.5 rounded-md text-[10.5px] font-mono bg-[#1c1d20] border border-[#28292c] text-[#46c98a]">
-                  {project.projectStatus}
-                </span>
+                {/* Dot Pagination */}
+                <div className="flex items-center gap-1.5">
+                  {filteredProjects.map((_, dotIdx) => (
+                    <button
+                      key={dotIdx}
+                      type="button"
+                      onClick={() => setActiveIndex(dotIdx)}
+                      aria-label={`Buka slide ${dotIdx + 1}`}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        safeActiveIndex === dotIdx
+                          ? 'w-6 bg-[#f5d400]'
+                          : 'w-1.5 bg-[#333539] hover:bg-[#555860]'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
 
-              <h3 className="font-display text-base sm:text-lg font-semibold tracking-[-0.015em] text-[#e8e8e9]">
-                {project.title}
+              <h3 className="font-display text-lg sm:text-xl font-semibold tracking-[-0.015em] text-[#e8e8e9] leading-snug">
+                {currentProject.title}
               </h3>
 
-              <p className="text-xs sm:text-sm text-[#a7a7aa] leading-relaxed">
-                <strong className="text-[#e8e8e9] font-medium">Problem Statement: </strong>
-                {project.problem}
+              <p className="text-xs sm:text-sm text-[#a7a7aa] leading-relaxed line-clamp-2">
+                {currentProject.summary}
               </p>
 
-              {/* Technologies unboxed badges */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                {project.technologies.map((tech) => (
+              {/* Technologies Highlights */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {currentProject.technologies.slice(0, 5).map((tech) => (
                   <span
                     key={tech}
                     className="px-2 py-0.5 rounded text-[11px] font-mono bg-[#1f2023] text-[#a7a7aa] border border-[#28292c]"
@@ -403,6 +452,11 @@ export function ProjectDirectorySection({
                     {tech}
                   </span>
                 ))}
+                {currentProject.technologies.length > 5 && (
+                  <span className="text-[11px] font-mono text-[#77787c]">
+                    +{currentProject.technologies.length - 5} lainnya
+                  </span>
+                )}
               </div>
 
               {/* Primary Action Button */}
@@ -411,18 +465,76 @@ export function ProjectDirectorySection({
                   <button
                     type="button"
                     onClick={() => {
-                      trackPortfolioEvent('project_opened', { slug: project.slug });
-                      onSelectProject(project);
+                      trackPortfolioEvent('project_opened', { slug: currentProject.slug });
+                      onSelectProject(currentProject);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium bg-[#1d1e20] hover:bg-[#28292b] text-[#e8e8e9] border border-[rgba(255,255,255,0.13)] rounded-lg transition-colors cursor-pointer"
+                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold bg-[#f5d400] hover:bg-[#fadb24] text-[#121314] rounded-xl transition-all shadow-md cursor-pointer"
                   >
                     <span>Buka 14-Poin Case Study</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#f5d400]" />
+                    <ArrowRight className="w-4 h-4" />
                   </button>
                 )}
+
+                {currentProject.publicUrl && (
+                  <a
+                    href={currentProject.publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono text-[#38bdf8] hover:text-white bg-[#1c1d20] hover:bg-[#25272b] border border-[rgba(255,255,255,0.1)] rounded-xl transition-colors shrink-0"
+                  >
+                    <span>Live URL</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </div>
-            </article>
-          ))}
+            </div>
+          </div>
+
+          {/* 2. THUMBNAIL QUICK-SWITCHER REEL (Filmstrip Jump Bar) */}
+          {filteredProjects.length > 1 && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[#77787c]">
+                <span>PILIH PRODUK (1-KLIK):</span>
+                <span>← Geser layar atau klik kartu →</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {filteredProjects.map((proj, pIdx) => {
+                  const isSelected = safeActiveIndex === pIdx;
+                  return (
+                    <button
+                      key={proj.slug}
+                      type="button"
+                      onClick={() => setActiveIndex(pIdx)}
+                      className={`p-2 rounded-xl text-left border transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                        isSelected
+                          ? 'bg-[#202124] border-[#f5d400] shadow-md ring-1 ring-[#f5d400]'
+                          : 'bg-[#151617] border-[rgba(255,255,255,0.07)] opacity-65 hover:opacity-100 hover:bg-[#1b1c1e]'
+                      }`}
+                    >
+                      <div className="aspect-[2/1] w-full rounded-md overflow-hidden bg-[#101214] border border-[rgba(255,255,255,0.06)]">
+                        {proj.bannerImage && (
+                          <img
+                            src={proj.bannerImage}
+                            alt={proj.title}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-mono text-[#f5d400]">
+                          PRJ-0{proj.relevanceRank}
+                        </div>
+                        <div className="text-xs font-medium text-[#e8e8e9] truncate">
+                          {proj.title.split('—')[0].trim()}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -515,7 +627,7 @@ export function SystemsLabSection({
           {filteredTools.map((tool) => (
             <div
               key={tool.id}
-              className="p-3.5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] hover:bg-[#1c1d20] transition-all flex flex-col justify-between group"
+              className="p-3.5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] hover:bg-[#1c1d20] transition-colors flex flex-col justify-between group"
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
@@ -561,7 +673,7 @@ export function SystemsLabSection({
             data-card-id={pillar.id}
             onMouseEnter={() => onCardHover?.(pillar.id)}
             onMouseLeave={() => onCardHover?.(null)}
-            className="p-5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-all space-y-4"
+            className="p-5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-colors space-y-4"
           >
             <div className="space-y-1">
               <div className="text-[11px] font-mono text-[#f5d400] uppercase tracking-wider">
@@ -637,62 +749,105 @@ export function ExperienceGallerySection({
   onSelectProjectSlug?: (slug: string) => void;
   onCardHover?: (cardId: string | null) => void;
 }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const totalSteps = EXPERIENCE_TIMELINE.length;
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-1.5">
-        <p className="text-[11px] font-mono tracking-wider text-[#77787c] uppercase">
-          04. Galeri Pengalaman · Rekam Jejak Kronologis
-        </p>
-        <h2 className="font-display text-2xl font-semibold text-[#e8e8e9] tracking-[-0.02em]">
-          Pengalaman Profesional &amp; Rekam Jejak Karir
-        </h2>
-        <p className="text-sm text-[#a7a7aa] leading-relaxed">
-          Ringkasan kronologis peran profesional, cakupan tanggung jawab, dan hasil kerja nyata yang terverifikasi.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <div className="relative pl-1">
+        {EXPERIENCE_TIMELINE.map((item, idx) => {
+          const stepNumber = totalSteps - idx;
+          const stepLabel = String(stepNumber).padStart(2, '0');
+          const isLatest = idx === 0;
+          const isLast = idx === totalSteps - 1;
+          const isExpanded = expandedId === item.id;
 
-      <div className="space-y-4 pt-3 border-t border-[rgba(255,255,255,0.085)]">
-        {EXPERIENCE_TIMELINE.map((item, idx) => (
-          <article
-            key={item.id}
-            id={item.id}
-            data-card-id={item.id}
-            onMouseEnter={() => onCardHover?.(item.id)}
-            onMouseLeave={() => onCardHover?.(null)}
-            className="p-5 rounded-xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-all space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#77787c]">
-              <span className="font-mono text-[#f5d400] font-medium tabular-nums">
-                0{idx + 1} · {item.period}
-              </span>
-              <span className="text-[#a7a7aa]">
-                {item.organization}
-                {item.location ? ` · ${item.location}` : ''}
-              </span>
-            </div>
+          return (
+            <article
+              key={item.id}
+              id={item.id}
+              data-card-id={item.id}
+              onMouseEnter={() => onCardHover?.(item.id)}
+              onMouseLeave={() => onCardHover?.(null)}
+              className="relative flex items-stretch gap-3.5"
+            >
+              {/* Left Step Point & Connector Rail */}
+              <div className="relative flex flex-col items-center shrink-0 w-7">
+                {idx > 0 && (
+                  <div className="w-px h-3 bg-[rgba(255,255,255,0.12)]" />
+                )}
+                <div
+                  className={`relative z-10 w-7 h-7 rounded-full border flex items-center justify-center font-mono text-[11px] font-semibold tabular-nums shrink-0 ${
+                    idx === 0 ? 'mt-3' : ''
+                  } ${
+                    isLatest
+                      ? 'bg-[#f5d400]/15 border-[#f5d400] text-[#f5d400] shadow-[0_0_12px_rgba(245,212,0,0.2)]'
+                      : 'bg-[#18191b] border-[rgba(255,255,255,0.18)] text-[#e8e8e9]'
+                  }`}
+                >
+                  {stepNumber}
+                </div>
+                {!isLast && (
+                  <div className="w-px flex-1 bg-[rgba(255,255,255,0.12)]" />
+                )}
+              </div>
 
-            <h3 className="font-display text-base sm:text-lg font-semibold tracking-[-0.015em] text-[#e8e8e9]">
-              {item.role}
-            </h3>
+              {/* Right Overview Card (Expandable on Click) */}
+              <div className={`flex-1 min-w-0 ${isLast ? '' : 'pb-3'}`}>
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() =>
+                    setExpandedId((prev) => (prev === item.id ? null : item.id))
+                  }
+                  className="w-full text-left p-4 rounded-xl bg-[#18191b] hover:bg-[#1c1d20] border border-[rgba(255,255,255,0.085)] hover:border-[rgba(255,255,255,0.18)] transition-colors space-y-1.5 cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="font-mono text-[11px] text-[#f5d400] font-medium tabular-nums">
+                        {stepLabel} · {item.period}
+                      </div>
+                      <div className="text-xs text-[#a7a7aa] leading-snug">
+                        {item.organization}
+                        {item.location ? ` · ${item.location}` : ''}
+                      </div>
+                      <h3 className="font-display text-sm sm:text-base font-semibold tracking-[-0.015em] text-[#e8e8e9]">
+                        {item.role}
+                      </h3>
+                    </div>
 
-            <p className="text-xs text-[#77787c]">
-              Cakupan: <span className="text-[#a7a7aa]">{item.scope}</span>
-            </p>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#77787c] shrink-0 mt-0.5 transition-transform duration-200 ${
+                        isExpanded ? 'rotate-180 text-[#f5d400]' : ''
+                      }`}
+                    />
+                  </div>
 
-            <p className="text-xs sm:text-sm text-[#a7a7aa] leading-relaxed">
-              {item.summary}
-            </p>
+                  {isExpanded && (
+                    <div className="pt-3 mt-2 border-t border-[rgba(255,255,255,0.07)] space-y-2.5">
+                      <p className="text-xs text-[#77787c]">
+                        Cakupan: <span className="text-[#a7a7aa]">{item.scope}</span>
+                      </p>
 
-            <ul className="space-y-1.5 text-xs text-[#a7a7aa] pt-1">
-              {item.contributions.map((c, i) => (
-                <li key={i} className="flex items-start gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#46c98a] shrink-0 mt-0.5" />
-                  <span>{c}</span>
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
+                      <p className="text-xs sm:text-sm text-[#a7a7aa] leading-relaxed">
+                        {item.summary}
+                      </p>
+
+                      <ul className="space-y-1.5 text-xs text-[#a7a7aa] pt-1">
+                        {item.contributions.map((c, i) => (
+                          <li key={i} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#46c98a] shrink-0 mt-0.5" />
+                            <span>{c}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </div>
   );
@@ -750,13 +905,7 @@ export function CaseStudyFullView({
           )}
         </div>
       ) : project.bannerImage ? (
-        <div className="relative w-full aspect-[2/1] rounded-xl overflow-hidden border border-[#28292c] bg-[#121314]">
-          <img
-            src={project.bannerImage}
-            alt={`${project.title} Banner & Architecture`}
-            className="w-full h-full object-cover"
-          />
-        </div>
+        <ProjectBanner project={project} />
       ) : null}
 
       {/* Header */}

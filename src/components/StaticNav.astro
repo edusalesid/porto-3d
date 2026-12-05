@@ -2,7 +2,8 @@
 const pathname = Astro.url.pathname;
 
 const navLinks = [
-  { href: '/', label: '3D Office', is3D: true },
+  { href: '/', label: 'Bio' },
+  { href: '/riizalhp', label: '3D Office', is3D: true },
   { href: '/cases', label: 'Case Studies' },
   { href: '/projects', label: 'Projects' },
   { href: '/systems', label: 'Lab Sistem' },
@@ -13,7 +14,7 @@ const navLinks = [
 <header class="sticky top-0 z-40 w-full backdrop-blur-md bg-[#121314]/85 border-b border-[rgba(255,255,255,0.08)]">
   <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
     <!-- Brand -->
-    <a href="/" class="flex items-center gap-2.5 group">
+    <a href="/riizalhp" class="flex items-center gap-2.5 group">
       <span class="w-2.5 h-2.5 rounded-full bg-[#f5d400] group-hover:scale-125 transition-transform shadow-[0_0_8px_#f5d400]"></span>
       <span class="font-display font-semibold text-base sm:text-lg tracking-tight text-[#e8e8e9] group-hover:text-white">
         Rizal OS
@@ -45,7 +46,7 @@ const navLinks = [
     <!-- Actions -->
     <div class="flex items-center gap-2.5">
       <a
-        href="/"
+        href="/riizalhp"
         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-[#1d1e20] hover:bg-[#28292b] text-[#e8e8e9] border border-[rgba(255,255,255,0.12)] transition-colors"
       >
         <span class="w-1.5 h-1.5 rounded-full bg-[#38bdf8]"></span>

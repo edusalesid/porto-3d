@@ -1,6 +1,15 @@
 'use client';
 
-import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  useSyncExternalStore,
+  memo,
+  lazy,
+  Suspense,
+} from 'react';
 import TopNav from '@/components/navigation/TopNav';
 import VisualNovelGreeting from '@/components/portfolio/VisualNovelGreeting';
 import DrawerAvatarCompanion from '@/components/portfolio/DrawerAvatarCompanion';
@@ -9,6 +18,165 @@ import {
   getAvatarMetaForCard,
 } from '@/lib/avatar-companion-data';
 import type { CameraMode } from '@/components/three/VirtualOfficeCanvas';
+
+type CardFocusSnapshot = {
+  activeCardId: string | null;
+  hoveredCardId: string | null;
+};
+
+function createCardFocusStore() {
+  let state: CardFocusSnapshot = { activeCardId: null, hoveredCardId: null };
+  const listeners = new Set<() => void>();
+  const emit = () => listeners.forEach((l) => l());
+
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSnapshot: () => state,
+    setActiveCardId: (activeCardId: string | null) => {
+      if (state.activeCardId === activeCardId) return;
+      state = { ...state, activeCardId };
+      emit();
+    },
+    setHoveredCardId: (hoveredCardId: string | null) => {
+      if (state.hoveredCardId === hoveredCardId) return;
+      state = { ...state, hoveredCardId };
+      emit();
+    },
+    reset: () => {
+      if (state.activeCardId === null && state.hoveredCardId === null) return;
+      state = { activeCardId: null, hoveredCardId: null };
+      emit();
+    },
+  };
+}
+
+type CardFocusStore = ReturnType<typeof createCardFocusStore>;
+
+function MiniReactiveAvatar({
+  store,
+  activeRoom,
+  activeCaseProject,
+}: {
+  store: CardFocusStore;
+  activeRoom: RoomId;
+  activeCaseProject: PortfolioProject | null;
+}) {
+  const { activeCardId, hoveredCardId } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot
+  );
+  const spriteSrc =
+    AVATAR_SPRITES[
+      getAvatarMetaForCard(
+        activeRoom,
+        hoveredCardId || activeCardId,
+        activeCaseProject
+      ).pose
+    ];
+
+  return (
+    <div className="w-7 h-7 rounded-full bg-[#1d1e20] border border-[rgba(255,255,255,0.12)] shrink-0 overflow-hidden flex items-center justify-center">
+      <img
+        src={spriteSrc}
+        alt="Rizal Mini Avatar"
+        className="w-full h-full object-contain"
+      />
+    </div>
+  );
+}
+
+function ConnectedDrawerAvatarCompanion({
+  store,
+  activeRoom,
+  activeCaseProject,
+  onSelectCardId,
+}: {
+  store: CardFocusStore;
+  activeRoom: RoomId;
+  activeCaseProject: PortfolioProject | null;
+  onSelectCardId: (cardId: string) => void;
+}) {
+  const { activeCardId, hoveredCardId } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot
+  );
+
+  return (
+    <DrawerAvatarCompanion
+      activeRoom={activeRoom}
+      activeCaseProject={activeCaseProject}
+      activeCardId={hoveredCardId || activeCardId}
+      onSelectCardId={onSelectCardId}
+    />
+  );
+}
+
+const DrawerSectionContent = memo(function DrawerSectionContent({
+  activeRoom,
+  activeCaseProject,
+  onBackFromCase,
+  onNavigateRoom,
+  onOpenProjectCase,
+  onSelectProjectSlug,
+  onCardHover,
+}: {
+  activeRoom: RoomId;
+  activeCaseProject: PortfolioProject | null;
+  onBackFromCase: () => void;
+  onNavigateRoom: (rId: RoomId) => void;
+  onOpenProjectCase: (project: PortfolioProject) => void;
+  onSelectProjectSlug: (slug: string) => void;
+  onCardHover: (cardId: string | null) => void;
+}) {
+  if (activeCaseProject) {
+    return (
+      <CaseStudyFullView
+        project={activeCaseProject}
+        onBack={onBackFromCase}
+        onCardHover={onCardHover}
+      />
+    );
+  }
+  if (activeRoom === 'lobby') {
+    return (
+      <LobbyOverviewSection
+        onNavigateRoom={onNavigateRoom}
+        onSelectProject={onOpenProjectCase}
+        onCardHover={onCardHover}
+      />
+    );
+  }
+  if (activeRoom === 'projects' || activeRoom === 'cases') {
+    return (
+      <ProjectDirectorySection
+        onSelectProject={onOpenProjectCase}
+        onCardHover={onCardHover}
+      />
+    );
+  }
+  if (activeRoom === 'systems') {
+    return (
+      <SystemsLabSection
+        onSelectProjectSlug={onSelectProjectSlug}
+        onCardHover={onCardHover}
+      />
+    );
+  }
+  if (activeRoom === 'experience') {
+    return (
+      <ExperienceGallerySection
+        onSelectProjectSlug={onSelectProjectSlug}
+        onCardHover={onCardHover}
+      />
+    );
+  }
+  return <ContactLoungeSection onCardHover={onCardHover} />;
+});
 
 const VirtualOfficeCanvas = lazy(
   () => import('@/components/three/VirtualOfficeCanvas')
@@ -63,8 +231,9 @@ export default function VirtualOfficeShell({
   const [sheetDragY, setSheetDragY] = useState<number>(0);
   const [isSheetDragging, setIsSheetDragging] = useState<boolean>(false);
   const sheetTouchStartYRef = useRef<number | null>(null);
-  const sheetContentTouchStartYRef = useRef<number | null>(null);
+  const sheetTouchHandledRef = useRef<boolean>(false);
   const mobileSheetScrollRef = useRef<HTMLDivElement | null>(null);
+  const pendingAutoOpenDrawerRef = useRef<boolean>(false);
 
   // Performance & Scene states
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);
@@ -74,16 +243,25 @@ export default function VirtualOfficeShell({
   const [sceneErrorReason, setSceneErrorReason] = useState<string>('');
   const [sceneMountKey, setSceneMountKey] = useState<number>(1);
 
-  // Active Card & Drawer Companion State
-  const [activeCardId, setActiveCardId] = useState<string | null>(null);
-  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  // Active Card & Drawer Companion State (isolated store to prevent scroll/hover re-renders)
+  const cardFocusStoreRef = useRef<CardFocusStore | null>(null);
+  if (!cardFocusStoreRef.current) {
+    cardFocusStoreRef.current = createCardFocusStore();
+  }
+  const cardFocusStore = cardFocusStoreRef.current;
   const desktopDrawerScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const handleCardHover = useCallback(
+    (cardId: string | null) => {
+      cardFocusStore.setHoveredCardId(cardId);
+    },
+    [cardFocusStore]
+  );
 
   // Active card detection inside drawer via IntersectionObserver
   useEffect(() => {
     if (!drawerOpen) {
-      setActiveCardId(null);
-      setHoveredCardId(null);
+      cardFocusStore.reset();
       return;
     }
 
@@ -101,7 +279,7 @@ export default function VirtualOfficeShell({
           const cardId =
             topEntry.target.getAttribute('data-card-id') || topEntry.target.id;
           if (cardId) {
-            setActiveCardId(cardId);
+            cardFocusStore.setActiveCardId(cardId);
           }
         }
       },
@@ -116,7 +294,7 @@ export default function VirtualOfficeShell({
     cards.forEach((c) => observer.observe(c));
 
     return () => observer.disconnect();
-  }, [drawerOpen, activeRoom, activeCaseProject]);
+  }, [drawerOpen, activeRoom, activeCaseProject, cardFocusStore]);
 
   useEffect(() => {
     trackPortfolioEvent('portfolio_view', { entry: 'home' });
@@ -152,9 +330,18 @@ export default function VirtualOfficeShell({
     }
   }, []);
 
-  // Loading timeout guard (9s fallback to drawer view if WebGL stalls)
+  // Prefetch 3D canvas chunk quietly while greeting is open so intro clicks never freeze on WebGL setup
   useEffect(() => {
-    if (sceneStatus === 'ready' || sceneStatus === 'error') {
+    if (!showWelcomeModal) return;
+    const timer = window.setTimeout(() => {
+      void import('@/components/three/VirtualOfficeCanvas');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [showWelcomeModal]);
+
+  // Loading timeout guard (9s fallback to drawer view if WebGL stalls after greeting)
+  useEffect(() => {
+    if (showWelcomeModal || sceneStatus === 'ready' || sceneStatus === 'error') {
       return;
     }
     const timer = window.setTimeout(() => {
@@ -170,7 +357,7 @@ export default function VirtualOfficeShell({
     }, 9000);
 
     return () => window.clearTimeout(timer);
-  }, [sceneStatus, sceneMountKey]);
+  }, [showWelcomeModal, sceneStatus, sceneMountKey]);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -236,20 +423,40 @@ export default function VirtualOfficeShell({
     trackPortfolioEvent('room_selected', { room: roomId, action: 'open_panel' });
   };
 
-  const handleOpenProjectCase = (project: PortfolioProject) => {
+  const handleOpenProjectCase = useCallback((project: PortfolioProject) => {
     setActiveCaseProject(project);
     setActiveRoom('cases');
     setIsPlaceSelected(true);
     setDrawerOpen(true);
     trackPortfolioEvent('case_study_viewed', { slug: project.slug });
-  };
+  }, []);
 
-  const handleSelectProjectSlug = (slug: string) => {
-    const found = getProjectBySlug(slug);
-    if (found) {
-      handleOpenProjectCase(found);
+  const handleSelectProjectSlug = useCallback(
+    (slug: string) => {
+      const found = getProjectBySlug(slug);
+      if (found) {
+        handleOpenProjectCase(found);
+      }
+    },
+    [handleOpenProjectCase]
+  );
+
+  const handleBackFromCase = useCallback(() => {
+    setActiveCaseProject(null);
+    setActiveRoom('projects');
+  }, []);
+
+  const handleNavigateDrawerRoom = useCallback((rId: RoomId) => {
+    setActiveRoom(rId);
+  }, []);
+
+  const handleCompanionSelectCardId = useCallback((cardId: string) => {
+    const scrollEl = desktopDrawerScrollRef.current;
+    const el = scrollEl?.querySelector(`#${cardId}`) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  };
+  }, []);
 
   const handleDismissWelcome = () => {
     setShowWelcomeModal(false);
@@ -266,7 +473,7 @@ export default function VirtualOfficeShell({
       }`}
     >
       {/* 1. UNIFIED TOP NAVIGATION (Brand + Denah + Orbit/FPS/TPS + Hide + CV) */}
-      {!zenMode && !showWelcomeModal && (
+      {!zenMode && !showWelcomeModal && sceneStatus !== 'loading' && (
         <TopNav
           activeRoom={activeRoom}
           cameraMode={cameraMode}
@@ -281,7 +488,7 @@ export default function VirtualOfficeShell({
 
       {/* 2. MAIN 3D WORKSPACE STAGE CANVAS */}
       <main className="relative w-full h-full overflow-hidden">
-        {sceneStatus !== 'error' && (
+        {!showWelcomeModal && sceneStatus !== 'error' && (
           <div
             className={`w-full h-full transition-opacity duration-700 ease-out ${
               sceneStatus === 'ready' ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -307,6 +514,12 @@ export default function VirtualOfficeShell({
                 onSceneReady={() => {
                   setSceneStatus('ready');
                   trackPortfolioEvent('scene_ready');
+                  if (pendingAutoOpenDrawerRef.current) {
+                    pendingAutoOpenDrawerRef.current = false;
+                    window.setTimeout(() => {
+                      setDrawerOpen(true);
+                    }, 260);
+                  }
                 }}
                 onSceneError={(reason) => {
                   setSceneErrorReason(reason);
@@ -346,19 +559,6 @@ export default function VirtualOfficeShell({
                 <p className="text-xs text-[#a7a7aa] leading-relaxed">
                   Lagi beres-beres meja kerja, nyalain lampu warm loft, dan nata galeri produk biar nyaman pas kamu jelajahi.
                 </p>
-              </div>
-
-              <div className="pt-2 flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSceneStatus('ready');
-                    setDrawerOpen(true);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold bg-[#f5d400] hover:bg-[#e5c700] text-[#151617] rounded-xl transition-colors cursor-pointer"
-                >
-                  Langsung Buka Portofolio (Drawer)
-                </button>
               </div>
             </div>
           </div>
@@ -419,17 +619,17 @@ export default function VirtualOfficeShell({
             onDismiss={handleDismissWelcome}
             onSelectOption={(option) => {
               handleDismissWelcome();
-              if (option === 'experience') {
-                handleSelectRoom('experience');
-              } else if (option === 'projects') {
-                handleSelectRoom('projects');
+              if (option === 'experience' || option === 'projects') {
+                pendingAutoOpenDrawerRef.current = true;
+                setIsPlaceSelected(true);
+                handleSelectRoom(option);
               }
             }}
           />
         )}
 
         {/* 4. CONTROLS GUIDANCE PILL (Featuring rizal-explaining.webp) - Desktop Keyboard Only */}
-        {showControlsGuide && !zenMode && !drawerOpen && (
+        {showControlsGuide && !zenMode && !drawerOpen && sceneStatus === 'ready' && (
           <div className="control-desktop-guide fixed bottom-4 left-4 z-30 max-w-xs p-3.5 rounded-2xl bg-[#18191b] border border-[rgba(255,255,255,0.085)] shadow-2xl items-start gap-3 backdrop-blur-md animate-in slide-in-from-bottom-2 duration-150">
             <div className="w-12 h-12 rounded-full p-0.5 bg-[#1d1e20] border border-[rgba(255,255,255,0.13)] shrink-0 overflow-hidden flex items-center justify-center">
               <img
@@ -457,7 +657,7 @@ export default function VirtualOfficeShell({
         )}
 
         {/* 5. MOBILE SWIPE-UP / SWIPE-DOWN BOTTOM SHEET (< md) */}
-        {!zenMode && (
+        {!zenMode && !showWelcomeModal && (sceneStatus !== 'loading' || drawerOpen) && (
           <>
             {/* Backdrop */}
             <div
@@ -466,10 +666,9 @@ export default function VirtualOfficeShell({
                 setSheetDragY(0);
                 setIsSheetDragging(false);
                 setDrawerOpen(false);
-                setIsPlaceSelected(false);
                 setActiveCaseProject(null);
               }}
-              className={`md:hidden fixed inset-0 z-30 bg-black/70 backdrop-blur-xs transition-opacity duration-200 ${
+              className={`md:hidden fixed inset-0 z-30 bg-black/75 transition-opacity duration-200 ${
                 drawerOpen
                   ? 'opacity-100 pointer-events-auto'
                   : 'opacity-0 pointer-events-none'
@@ -480,29 +679,56 @@ export default function VirtualOfficeShell({
             <div
               role="dialog"
               aria-modal={drawerOpen}
-              aria-hidden={!isPlaceSelected && !drawerOpen}
               aria-label={`${currentRoomMeta.name} Mobile Sheet`}
               style={{
                 transform: drawerOpen
                   ? `translateY(${Math.max(0, sheetDragY)}px)`
-                  : isPlaceSelected
-                    ? `translateY(calc(100% - 60px + ${Math.max(-620, Math.min(80, sheetDragY))}px))`
-                    : 'translateY(100%)',
+                  : `translateY(calc(100% - 60px + ${Math.max(-620, Math.min(80, sheetDragY))}px))`,
               }}
-              className={`md:hidden fixed inset-x-0 bottom-0 z-40 h-[86dvh] bg-[#171819] rounded-t-2xl border-t border-[rgba(255,255,255,0.085)] flex flex-col overflow-hidden shadow-2xl ${
-                !isPlaceSelected && !drawerOpen
-                  ? 'pointer-events-none opacity-0 invisible'
-                  : 'pointer-events-auto opacity-100 visible'
+              className={`md:hidden fixed inset-x-0 bottom-0 z-40 h-[86dvh] bg-[#171819] rounded-t-2xl border-t border-[rgba(255,255,255,0.12)] flex flex-col overflow-hidden shadow-2xl pointer-events-auto opacity-100 visible ${
+                !drawerOpen && !isPlaceSelected
+                  ? '[@media(orientation:landscape)_and_(max-height:520px)]:pointer-events-none [@media(orientation:landscape)_and_(max-height:520px)]:opacity-0 [@media(orientation:landscape)_and_(max-height:520px)]:invisible'
+                  : ''
               } ${
                 isSheetDragging
                   ? ''
                   : 'transition-[transform,opacity,visibility] duration-200 ease-out'
               }`}
             >
-              {/* Drag Handle Bar */}
+              {/* Drag Handle Bar (Supports Touch Swipe/Tap + Mouse Click) */}
               <div
+                role="button"
+                tabIndex={0}
+                aria-expanded={drawerOpen}
+                aria-label={drawerOpen ? 'Tutup detail ruangan' : 'Buka detail ruangan'}
+                onClick={() => {
+                  if (sheetTouchHandledRef.current) {
+                    sheetTouchHandledRef.current = false;
+                    return;
+                  }
+                  if (drawerOpen) {
+                    setDrawerOpen(false);
+                    setActiveCaseProject(null);
+                  } else {
+                    setIsPlaceSelected(true);
+                    setDrawerOpen(true);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (drawerOpen) {
+                      setDrawerOpen(false);
+                      setActiveCaseProject(null);
+                    } else {
+                      setIsPlaceSelected(true);
+                      setDrawerOpen(true);
+                    }
+                  }
+                }}
                 onTouchStart={(e) => {
                   sheetTouchStartYRef.current = e.touches[0].clientY;
+                  sheetTouchHandledRef.current = false;
                   setIsSheetDragging(true);
                 }}
                 onTouchMove={(e) => {
@@ -520,24 +746,23 @@ export default function VirtualOfficeShell({
                     e.changedTouches[0]?.clientY ?? sheetTouchStartYRef.current;
                   const finalDeltaY = endY - sheetTouchStartYRef.current;
                   sheetTouchStartYRef.current = null;
+                  sheetTouchHandledRef.current = true;
                   setIsSheetDragging(false);
                   setSheetDragY(0);
 
                   if (!drawerOpen) {
-                    if (finalDeltaY < -24 || Math.abs(finalDeltaY) < 6) {
+                    if (finalDeltaY < -24 || Math.abs(finalDeltaY) < 8) {
+                      setIsPlaceSelected(true);
                       setDrawerOpen(true);
-                    } else if (finalDeltaY > 18) {
-                      setIsPlaceSelected(false);
                     }
                   } else {
-                    if (finalDeltaY > 32 || Math.abs(finalDeltaY) < 6) {
+                    if (finalDeltaY > 32 || Math.abs(finalDeltaY) < 8) {
                       setDrawerOpen(false);
-                      setIsPlaceSelected(false);
                       setActiveCaseProject(null);
                     }
                   }
                 }}
-                className="h-[60px] px-4 bg-[#18191b] border-b border-[rgba(255,255,255,0.085)] flex flex-col justify-center cursor-grab active:cursor-grabbing touch-none select-none shrink-0"
+                className="h-[60px] px-4 bg-[#18191b] hover:bg-[#1f2023] border-b border-[rgba(255,255,255,0.085)] flex flex-col justify-center cursor-pointer active:cursor-grabbing touch-none select-none shrink-0"
               >
                 <div className="flex flex-col items-center justify-center mb-1.5">
                   <div className="w-9 h-1 rounded-full bg-[#34373f]" />
@@ -546,22 +771,11 @@ export default function VirtualOfficeShell({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {/* Mini Reactive Avatar */}
-                    <div className="w-7 h-7 rounded-full bg-[#1d1e20] border border-[rgba(255,255,255,0.12)] shrink-0 overflow-hidden flex items-center justify-center">
-                      <img
-                        key={hoveredCardId || activeCardId || activeRoom}
-                        src={
-                          AVATAR_SPRITES[
-                            getAvatarMetaForCard(
-                              activeRoom,
-                              hoveredCardId || activeCardId,
-                              activeCaseProject
-                            ).pose
-                          ]
-                        }
-                        alt="Rizal Mini Avatar"
-                        className="w-full h-full object-contain transition-opacity duration-150"
-                      />
-                    </div>
+                    <MiniReactiveAvatar
+                      store={cardFocusStore}
+                      activeRoom={activeRoom}
+                      activeCaseProject={activeCaseProject}
+                    />
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
@@ -575,55 +789,29 @@ export default function VirtualOfficeShell({
                     </div>
                   </div>
 
-                  <span className="font-mono text-[10px] font-medium tracking-wider text-[#a7a7aa] shrink-0">
-                    {drawerOpen ? '▼ SWIPE DOWN TUTUP' : '▲ SWIPE UP DETAIL'}
-                  </span>
+                  {!drawerOpen && (
+                    <span className="font-mono text-[10px] font-medium tracking-wider text-[#f5d400] shrink-0">
+                      ▲ BUKA DETAIL
+                    </span>
+                  )}
                 </div>
               </div>
 
               {/* Scrollable Mobile Content */}
               <div
                 ref={mobileSheetScrollRef}
-                className="flex-1 overflow-y-auto p-4 pb-12 select-text"
+                style={{ contain: 'layout style paint' }}
+                className="flex-1 overflow-y-auto overscroll-contain p-4 pb-12 select-text"
               >
-                {activeCaseProject ? (
-                  <CaseStudyFullView
-                    project={activeCaseProject}
-                    onBack={() => {
-                      setActiveCaseProject(null);
-                      setActiveRoom('projects');
-                    }}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'lobby' ? (
-                  <LobbyOverviewSection
-                    onNavigateRoom={(rId) => setActiveRoom(rId)}
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'projects' ? (
-                  <ProjectDirectorySection
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'systems' ? (
-                  <SystemsLabSection
-                    onSelectProjectSlug={handleSelectProjectSlug}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'experience' ? (
-                  <ExperienceGallerySection
-                    onSelectProjectSlug={handleSelectProjectSlug}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'cases' ? (
-                  <ProjectDirectorySection
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : (
-                  <ContactLoungeSection onCardHover={setHoveredCardId} />
-                )}
+                <DrawerSectionContent
+                  activeRoom={activeRoom}
+                  activeCaseProject={activeCaseProject}
+                  onBackFromCase={handleBackFromCase}
+                  onNavigateRoom={handleNavigateDrawerRoom}
+                  onOpenProjectCase={handleOpenProjectCase}
+                  onSelectProjectSlug={handleSelectProjectSlug}
+                  onCardHover={handleCardHover}
+                />
               </div>
             </div>
           </>
@@ -635,7 +823,7 @@ export default function VirtualOfficeShell({
             role="dialog"
             aria-modal="true"
             aria-label={`${currentRoomMeta.name} Content Panel`}
-            className="hidden md:flex fixed inset-0 z-40 justify-end bg-black/60 backdrop-blur-xs"
+            className="hidden md:flex fixed inset-0 z-40 justify-end bg-black/75"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
                 setDrawerOpen(false);
@@ -645,17 +833,11 @@ export default function VirtualOfficeShell({
             }}
           >
             {/* 6.1 INTERACTIVE COMPANION ON THE LEFT ("sisi kiri yang bukan drawer") */}
-            <DrawerAvatarCompanion
+            <ConnectedDrawerAvatarCompanion
+              store={cardFocusStore}
               activeRoom={activeRoom}
               activeCaseProject={activeCaseProject}
-              activeCardId={hoveredCardId || activeCardId}
-              onSelectCardId={(cardId) => {
-                const scrollEl = desktopDrawerScrollRef.current;
-                const el = scrollEl?.querySelector(`#${cardId}`) as HTMLElement | null;
-                if (el) {
-                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                }
-              }}
+              onSelectCardId={handleCompanionSelectCardId}
             />
 
             {/* 6.2 RIGHT SLIDE-OVER DRAWER PANEL */}
@@ -664,22 +846,11 @@ export default function VirtualOfficeShell({
               <div className="px-4 py-2.5 sm:px-6 sm:py-3.5 bg-[#18191b] border-b border-[rgba(255,255,255,0.085)] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {/* Mini Reactive Avatar (visible when companion is hidden) */}
-                  <div className="w-7 h-7 rounded-full bg-[#1d1e20] border border-[rgba(255,255,255,0.12)] shrink-0 overflow-hidden flex items-center justify-center">
-                    <img
-                      key={hoveredCardId || activeCardId || activeRoom}
-                      src={
-                        AVATAR_SPRITES[
-                          getAvatarMetaForCard(
-                            activeRoom,
-                            hoveredCardId || activeCardId,
-                            activeCaseProject
-                          ).pose
-                        ]
-                      }
-                      alt="Rizal Mini Avatar"
-                      className="w-full h-full object-contain transition-opacity duration-150"
-                    />
-                  </div>
+                  <MiniReactiveAvatar
+                    store={cardFocusStore}
+                    activeRoom={activeRoom}
+                    activeCaseProject={activeCaseProject}
+                  />
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
@@ -711,46 +882,18 @@ export default function VirtualOfficeShell({
               {/* Scrollable Drawer Content */}
               <div
                 ref={desktopDrawerScrollRef}
-                className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 select-text"
+                style={{ contain: 'layout style paint' }}
+                className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 select-text"
               >
-                {activeCaseProject ? (
-                  <CaseStudyFullView
-                    project={activeCaseProject}
-                    onBack={() => {
-                      setActiveCaseProject(null);
-                      setActiveRoom('projects');
-                    }}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'lobby' ? (
-                  <LobbyOverviewSection
-                    onNavigateRoom={(rId) => setActiveRoom(rId)}
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'projects' ? (
-                  <ProjectDirectorySection
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'systems' ? (
-                  <SystemsLabSection
-                    onSelectProjectSlug={handleSelectProjectSlug}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'experience' ? (
-                  <ExperienceGallerySection
-                    onSelectProjectSlug={handleSelectProjectSlug}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : activeRoom === 'cases' ? (
-                  <ProjectDirectorySection
-                    onSelectProject={(proj) => handleOpenProjectCase(proj)}
-                    onCardHover={setHoveredCardId}
-                  />
-                ) : (
-                  <ContactLoungeSection onCardHover={setHoveredCardId} />
-                )}
+                <DrawerSectionContent
+                  activeRoom={activeRoom}
+                  activeCaseProject={activeCaseProject}
+                  onBackFromCase={handleBackFromCase}
+                  onNavigateRoom={handleNavigateDrawerRoom}
+                  onOpenProjectCase={handleOpenProjectCase}
+                  onSelectProjectSlug={handleSelectProjectSlug}
+                  onCardHover={handleCardHover}
+                />
               </div>
             </div>
           </div>
